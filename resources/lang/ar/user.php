@@ -1,7 +1,6 @@
 <?php
 
 return [
-
     'user' => 'User',
     'users' => 'Users',
     'user_agent' => 'User Agent',
@@ -34,5 +33,4 @@ return [
     'email' => 'Email',
     'email_verified_at' => 'Email verified at',
     'website' => 'Website',
-
 ];

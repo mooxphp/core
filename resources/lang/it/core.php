@@ -1,7 +1,6 @@
 <?php
 
 return [
-
     'title' => 'Title',
     'slug' => 'Slug',
     'item' => 'Item',
@@ -81,5 +80,4 @@ return [
     'meta_value' => 'Meta Value',
     'term_taxonomy_id' => 'Term Taxonomy ID',
     'taxonomy' => 'Taxonomy',
-
 ];

@@ -8,8 +8,10 @@ use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use Moox\Core\Support\Resources\ScopedResourceContext;
 use Moox\Core\Traits\CanResolveResourceClass;
 use Moox\Core\Traits\Taxonomy\HasPagesTaxonomy;
+use Moox\Localization\Models\Localization;
 use Override;
 
 abstract class BaseCreateDraft extends CreateRecord
@@ -20,7 +22,7 @@ abstract class BaseCreateDraft extends CreateRecord
 
     public function mount(): void
     {
-        $defaultLocalization = \Moox\Localization\Models\Localization::where('is_default', true)->first();
+        $defaultLocalization = Localization::where('is_default', true)->first();
         $defaultLang = $defaultLocalization->locale_variant ?? app()->getLocale();
 
         $this->lang = request()->query('lang', $defaultLang);
@@ -42,6 +44,7 @@ abstract class BaseCreateDraft extends CreateRecord
         $nonTranslatableData = array_diff_key($data, array_flip($translatableAttributes));
 
         $record->fill($nonTranslatableData);
+        ScopedResourceContext::applyDefaults($record, static::getResource());
         $record->save();
         /** @var Model $translation */
         $translation = $record->translations()->firstOrNew([

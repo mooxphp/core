@@ -7,49 +7,60 @@ namespace Moox\Core;
 use Illuminate\Support\Facades\Gate;
 use Moox\Core\Console\Commands\MooxInstallCommand;
 use Moox\Core\Console\Commands\PublishScheduledContentCommand;
+use Moox\Core\Console\Commands\ScopesSyncCommand;
+use Moox\Core\Services\RelationService;
+use Moox\Core\Services\ScopeAssignmentValidator;
+use Moox\Core\Services\ScopeRegistry;
 use Moox\Core\Services\TabStateManager;
 use Moox\Core\Services\TaxonomyService;
 use Moox\Core\Traits\HasGoogleIcons;
 use Moox\Core\Traits\HasTranslatableConfig;
 use Moox\Permission\Policies\DefaultPolicy;
-use Override;
 use Spatie\LaravelPackageTools\Package;
-use Spatie\LaravelPackageTools\PackageServiceProvider;
 
-class CoreServiceProvider extends PackageServiceProvider
+class CoreServiceProvider extends MooxServiceProvider
 {
     use HasGoogleIcons;
     use HasTranslatableConfig;
 
-    #[Override]
-    public function boot(): void
+    public function packageRegistered(): void
     {
-        parent::boot();
-
+        $this->app->singleton(ScopeRegistry::class);
+        $this->app->singleton(ScopeAssignmentValidator::class);
         $this->app->singleton(TabStateManager::class);
+        $this->app->singleton(RelationService::class);
         $this->app->singleton(TaxonomyService::class);
 
+        $this->app->booted(function (): void {
+            $this->resetTranslatorLoadedGroups();
+            $this->translateConfigurations();
+        });
+    }
+
+    public function packageBooted(): void
+    {
         if (config('core.use_google_icons', true)) {
             $this->useGoogleIcons();
         }
 
         $this->loadTranslationsFrom(lang_path('previews'), 'previews');
 
-        $this->app->booted(function (): void {
-            $this->translateConfigurations();
-        });
+        if ($this->app->runningInConsole()) {
+            $this->publishes([
+                $this->package->basePath('/../public') => public_path('vendor/core'),
+            ], 'core-assets');
+        }
     }
 
-    public function packageBooted(): void {}
-
-    public function configurePackage(Package $package): void
+    public function configureMoox(Package $package): void
     {
         $package
             ->name('core')
             ->hasConfigFile(['core', 'moox-installer'])
             ->hasTranslations()
+            ->hasMigration('create_scopes_table')
             ->hasRoutes(['api', 'web'])
-            ->hasCommands([MooxInstallCommand::class, PublishScheduledContentCommand::class]);
+            ->hasCommands([MooxInstallCommand::class, PublishScheduledContentCommand::class, ScopesSyncCommand::class]);
     }
 
     protected function getPackageNames(): array
@@ -64,7 +75,7 @@ class CoreServiceProvider extends PackageServiceProvider
         return $packageNames;
     }
 
-    protected function translateConfigurations()
+    protected function translateConfigurations(): void
     {
         $configs = config()->all();
         $translatedConfigs = $this->translateConfig($configs);
@@ -95,7 +106,9 @@ class CoreServiceProvider extends PackageServiceProvider
             }
         }
 
-        Gate::guessPolicyNamesUsing(fn ($modelClass): string => DefaultPolicy::class);
+        if (class_exists(DefaultPolicy::class)) {
+            Gate::guessPolicyNamesUsing(fn ($modelClass): string => DefaultPolicy::class);
+        }
     }
 
     public function hasCommand(string $commandClassName): Package

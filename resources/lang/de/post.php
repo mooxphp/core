@@ -1,11 +1,8 @@
 <?php
 
 return [
-    // Press refers to the package name Moox Press, don't translate this
     'press' => 'Presse',
-    // Posts refers to the posts in the package Moox Press (WordPress)
     'post' => 'Post',
-    // Posts refers to the posts in the package Moox Press (WordPress)
     'posts' => 'Posts',
     'post_author' => 'Autor',
     'post_date' => 'Datum',

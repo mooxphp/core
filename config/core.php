@@ -93,6 +93,19 @@ return [
             'package' => 'Moox Core',
             'models' => [],
         ],
+        'draft' => [
+            'package' => 'Moox Draft',
+            'models' => [
+                'Draft' => [
+                    'api' => [
+                        'Index' => '',
+                        'Show' => '',
+                        'Update' => '',
+                        'Delete' => '',
+                    ],
+                ],
+            ],
+        ],
         'expiry' => [
             'package' => 'Moox Expiry',
             'models' => [
@@ -156,10 +169,49 @@ return [
                 ],
             ],
         ],
+        'media' => [
+            'package' => 'Moox Media',
+            'models' => [
+                'Media' => [
+                    'api' => [
+                        'Index' => '',
+                        'Show' => '',
+                        'Update' => '',
+                        'Delete' => '',
+                    ],
+                ],
+            ],
+        ],
+        'news' => [
+            'package' => 'Moox News',
+            'models' => [
+                'News' => [
+                    'api' => [
+                        'Index' => '',
+                        'Show' => '',
+                        'Update' => '',
+                        'Delete' => '',
+                    ],
+                ],
+            ],
+        ],
         'notifications' => [
             'package' => 'Moox Notifications',
             'models' => [
                 'Notification' => [
+                    'api' => [
+                        'Index' => '',
+                        'Show' => '',
+                        'Update' => '',
+                        'Delete' => '',
+                    ],
+                ],
+            ],
+        ],
+        'record' => [
+            'package' => 'Moox Record',
+            'models' => [
+                'Record' => [
                     'api' => [
                         'Index' => '',
                         'Show' => '',
@@ -301,6 +353,19 @@ return [
             'package' => 'Moox Security',
             'models' => [
                 'ResetPassword' => [
+                    'api' => [
+                        'Index' => '',
+                        'Show' => '',
+                        'Update' => '',
+                        'Delete' => '',
+                    ],
+                ],
+            ],
+        ],
+        'scopes' => [
+            'package' => 'Moox Scopes',
+            'models' => [
+                'Scope' => [
                     'api' => [
                         'Index' => '',
                         'Show' => '',
@@ -482,4 +547,59 @@ return [
         'prompt_when_all_published' => true,
         'prompt_when_any_published' => false,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Relation tab blueprints (moox/core ConfigRelationManager)
+    |--------------------------------------------------------------------------
+    |
+    | Default Filament actions per relation kind. Merged automatically when a
+    | relation declares `kind`. Override per relation via `actions` in
+    | config/{resource}.php.
+    |
+    */
+    'relations' => [
+        'blueprints' => [
+            'belongs_to' => [
+                'actions' => [
+                    'header' => ['associate'],
+                    'record' => ['view', 'edit', 'dissociate'],
+                ],
+                'associate' => [
+                    'exclude' => ['self', 'inverse'],
+                ],
+            ],
+            'has_many' => [
+                'actions' => [
+                    'header' => ['associate', 'create'],
+                    'record' => ['view', 'edit', 'dissociate'],
+                ],
+                'associate' => [
+                    'strategy' => 'inverse',
+                    'multiple' => true,
+                ],
+            ],
+            'belongs_to_many' => [
+                'actions' => [
+                    'header' => ['attach'],
+                    'record' => ['edit_pivot', 'detach'],
+                    'toolbar' => ['detach_bulk'],
+                ],
+            ],
+            'morph_pivot' => [
+                'actions' => [
+                    'header' => ['attach', 'create'],
+                    'record' => ['edit_related', 'edit_pivot', 'detach'],
+                    'toolbar' => ['detach_bulk'],
+                ],
+            ],
+            'pivot_has_many' => [
+                'actions' => [
+                    'header' => ['create'],
+                    'record' => ['edit', 'delete'],
+                ],
+            ],
+        ],
+    ],
+
 ];

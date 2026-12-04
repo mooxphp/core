@@ -1,7 +1,6 @@
 <?php
 
 return [
-
     'title' => 'Title',
     'slug' => 'Slug',
     'item' => 'Item',
@@ -84,5 +83,4 @@ return [
     'published' => 'Published',
     'draft' => 'Draft',
     'trash' => 'Trash',
-
 ];

@@ -58,19 +58,16 @@ abstract class BaseViewDraft extends ViewRecord
         parent::mount($record);
 
         if ($this->record && method_exists($this->record, 'translations')) {
-            $isAdminContext = request()->is('admin/*') || request()->is('filament/*');
+            // If ?lang= is not a Filament-offered locale (is_active_admin), switch to default or list — avoids editing in locales hidden from the admin UI.
+            $localization = Localization::where('locale_variant', $this->lang)
+                ->where('is_active_admin', true)->first();
 
-            if ($isAdminContext) {
-                $localization = Localization::where('locale_variant', $this->lang)
-                    ->where('is_active_admin', true)->first();
-
-                if (! $localization) {
-                    $defaultLocalization = Localization::where('is_default', true)->first();
-                    if ($defaultLocalization) {
-                        $this->redirect($this->getResource()::getUrl('view', ['record' => $this->record, 'lang' => $defaultLocalization->locale_variant]));
-                    } else {
-                        $this->redirect($this->getResource()::getUrl('index'));
-                    }
+            if (! $localization) {
+                $defaultLocalization = Localization::where('is_default', true)->first();
+                if ($defaultLocalization) {
+                    $this->redirect($this->getResource()::getUrl('view', ['record' => $this->record, 'lang' => $defaultLocalization->locale_variant]));
+                } else {
+                    $this->redirect($this->getResource()::getUrl('index'));
                 }
             }
 
@@ -86,7 +83,7 @@ abstract class BaseViewDraft extends ViewRecord
                 if ($firstAvailableTranslation) {
                     $this->redirect($this->getResource()::getUrl('view', ['record' => $this->record, 'lang' => $firstAvailableTranslation->locale]));
                 } else {
-                    $defaultLocalization = \Moox\Localization\Models\Localization::where('is_default', true)->first();
+                    $defaultLocalization = Localization::where('is_default', true)->first();
                     if ($defaultLocalization) {
                         $this->redirect($this->getResource()::getUrl('view', ['record' => $this->record, 'lang' => $defaultLocalization->locale_variant]));
                     } else {
@@ -104,9 +101,10 @@ abstract class BaseViewDraft extends ViewRecord
 
         if (method_exists($record, 'getTranslation') && property_exists($record, 'translatedAttributes')) {
             $translatable = $record->translatedAttributes;
+            $translation = $record->getTranslation($this->lang, false);
+
             foreach ($translatable as $attr) {
-                $translation = $record->getTranslation($this->lang, false);
-                $values[$attr] = $translation ? $translation->$attr : $record->$attr;
+                $values[$attr] = $translation?->$attr;
             }
         }
 

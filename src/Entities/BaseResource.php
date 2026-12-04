@@ -2,12 +2,14 @@
 
 namespace Moox\Core\Entities;
 
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\MorphToSelect;
 use Filament\Infolists\Components\TextEntry;
@@ -16,18 +18,150 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
+use Filament\Resources\ResourceConfiguration;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\DB;
 use Moox\Clipboard\Forms\Components\CopyableField;
+use Moox\Core\Support\Resources\ScopedResourceConfiguration;
+use Moox\Core\Support\Resources\ScopedResourceContext;
+use Moox\Core\Support\Resources\SoftDeleteTab;
 
 abstract class BaseResource extends Resource
 {
+    /**
+     * Custom field form components. Overridden by the moox/builder HasCustomFields
+     * trait when the package is installed; returns no components otherwise.
+     *
+     * @return array<int, mixed>
+     */
+    public static function customFieldComponents(string $placement = 'main'): array
+    {
+        return [];
+    }
+
+    /**
+     * Custom field table columns. Overridden by the moox/builder HasCustomFields
+     * trait when the package is installed; returns no columns otherwise.
+     *
+     * @return array<int, mixed>
+     */
+    public static function customFieldColumns(): array
+    {
+        return [];
+    }
+
+    /**
+     * Custom field table filters. Overridden by the moox/builder HasCustomFields
+     * trait when the package is installed; returns no filters otherwise.
+     *
+     * @return array<int, mixed>
+     */
+    public static function customFieldFilters(): array
+    {
+        return [];
+    }
+
+    public static function make(string $key = 'default'): ResourceConfiguration
+    {
+        return ScopedResourceConfiguration::make(static::class, $key);
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        $scoped = ScopedResourceContext::getDefinitionValue(static::class, 'navigation_label');
+        if ($scoped !== null) {
+            return (string) $scoped;
+        }
+
+        return parent::getNavigationLabel();
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        $scoped = ScopedResourceContext::getDefinitionValue(static::class, 'navigation_group');
+        if ($scoped !== null) {
+            return (string) $scoped;
+        }
+
+        return static::resolveDefaultNavigationGroup();
+    }
+
+    protected static function resolveDefaultNavigationGroup(): ?string
+    {
+        return parent::getNavigationGroup();
+    }
+
+    public static function getNavigationParentItem(): ?string
+    {
+        return ScopedResourceContext::getDefinitionValue(static::class, 'navigation_parent_item')
+            ?? parent::getNavigationParentItem();
+    }
+
+    public static function registerNavigationItems(): void
+    {
+        $currentKey = Filament::getCurrentResourceConfigurationKey();
+        $panel = filament()->getCurrentPanel();
+
+        // When the IdentifyResourceConfiguration middleware sets a child config key
+        // globally, it pollutes the navigation-building loop for bare-class resources.
+        // Only clear the key when it does not belong to *this* resource class (i.e. it
+        // is a leftover from another resource) — otherwise this would also strip the
+        // key while NavigationManager is legitimately registering one of this
+        // resource's own scoped configurations, collapsing it back to the generic label.
+        if ($currentKey !== null && $panel && $panel->getResourceConfiguration(static::class, $currentKey) === null) {
+            Filament::setCurrentResourceConfigurationKey(null);
+            parent::registerNavigationItems();
+            Filament::setCurrentResourceConfigurationKey($currentKey);
+
+            return;
+        }
+
+        parent::registerNavigationItems();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        $value = ScopedResourceContext::getDefinitionValue(static::class, 'should_register_navigation');
+
+        return $value !== null ? (bool) $value : parent::shouldRegisterNavigation();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        $value = ScopedResourceContext::getDefinitionValue(static::class, 'sort');
+
+        return $value !== null ? (int) $value : parent::getNavigationSort();
+    }
+
     protected static function modifyEloquentQuery(Builder $query): Builder
     {
         if (method_exists(static::class, 'addTaxonomyRelationsToQuery')) {
             $query = static::addTaxonomyRelationsToQuery($query);
+        }
+
+        return ScopedResourceContext::applyScope($query, static::class);
+    }
+
+    /**
+     * SoftDeletingScope stays on by default. Only remove it for trash/deleted tabs
+     * so "all" lists do not leak soft-deleted records.
+     */
+    protected static function applySoftDeletingScopeForTab(Builder $query, ?string $tab = null): Builder
+    {
+        if (! in_array(SoftDeletes::class, class_uses_recursive(static::getModel()), true)) {
+            return $query;
+        }
+
+        $currentTabResolver = method_exists(static::class, 'getCurrentTab')
+            ? static::getCurrentTab(...)
+            : null;
+
+        if (SoftDeleteTab::shouldIncludeTrashed($tab, $currentTabResolver, request()->query())) {
+            $query->withoutGlobalScope(SoftDeletingScope::class);
+            $query->whereNotNull($query->getModel()->getQualifiedDeletedAtColumn());
         }
 
         return $query;
@@ -35,18 +169,18 @@ abstract class BaseResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $model = static::getModel();
         $query = parent::getEloquentQuery();
-
-        if (in_array(SoftDeletes::class, class_uses_recursive($model))) {
-            $query->withoutGlobalScope(SoftDeletingScope::class);
-        }
+        $query = static::applySoftDeletingScopeForTab($query);
 
         if (method_exists(static::class, 'applySoftDeleteQuery')) {
             $query = static::applySoftDeleteQuery($query);
         }
 
-        if (($currentTab = request()->query('tab')) && method_exists(static::class, 'applyTabQuery')) {
+        if (($currentTab = SoftDeleteTab::resolve(
+            null,
+            method_exists(static::class, 'getCurrentTab') ? static::getCurrentTab(...) : null,
+            request()->query(),
+        )) && method_exists(static::class, 'applyTabQuery')) {
             $query = static::applyTabQuery($query, $currentTab);
         }
 
@@ -60,23 +194,20 @@ abstract class BaseResource extends Resource
         return static::modifyEloquentQuery($query);
     }
 
-    public static function getTableQuery(): Builder
+    public static function getTableQuery(?string $activeTab = null): Builder
     {
-        $model = static::getModel();
-
-        if (in_array(SoftDeletes::class, class_uses_recursive($model))) {
-            $query = $model::query()->withoutGlobalScope(SoftDeletingScope::class);
-        } else {
-            $query = method_exists(parent::class, 'getTableQuery')
-                ? parent::getTableQuery()
-                : static::getModel()::query();
-        }
+        $query = static::getModel()::query();
+        $query = static::applySoftDeletingScopeForTab($query, $activeTab);
 
         if (method_exists(static::class, 'applySoftDeleteQuery')) {
             $query = static::applySoftDeleteQuery($query);
         }
 
-        if (($currentTab = request()->query('tab')) && method_exists(static::class, 'applyTabQuery')) {
+        if (($currentTab = SoftDeleteTab::resolve(
+            $activeTab,
+            method_exists(static::class, 'getCurrentTab') ? static::getCurrentTab(...) : null,
+            request()->query(),
+        )) && method_exists(static::class, 'applyTabQuery')) {
             $query = static::applyTabQuery($query, $currentTab);
         }
 
@@ -88,6 +219,17 @@ abstract class BaseResource extends Resource
         }
 
         return static::modifyEloquentQuery($query);
+    }
+
+    public static function getRecordRouteBindingEloquentQuery(): Builder
+    {
+        $query = parent::getRecordRouteBindingEloquentQuery();
+
+        if (in_array(SoftDeletes::class, class_uses_recursive(static::getModel()), true)) {
+            $query->withoutGlobalScope(SoftDeletingScope::class);
+        }
+
+        return $query;
     }
 
     public static function getEditTableAction(): EditAction
@@ -164,6 +306,10 @@ abstract class BaseResource extends Resource
                 return static::getUrl('view', $viewParams);
             })
             ->hidden(function ($record, $livewire) {
+                if (method_exists(static::class, 'hasCurrentTranslation')) {
+                    return ! static::hasCurrentTranslation($record, $livewire);
+                }
+
                 if (method_exists($record, 'translations')) {
                     $currentLang = $livewire->lang ?? request()->query('lang') ?? app()->getLocale();
                     $translation = $record->translations()->where('locale', $currentLang)->first();
@@ -180,7 +326,7 @@ abstract class BaseResource extends Resource
         return RestoreAction::make('restore')
             ->label(__('core::core.restore'))
             ->color('success')
-            ->action(function (\Illuminate\Database\Eloquent\Model $record, $livewire) {
+            ->action(function (Model $record, $livewire) {
                 if (method_exists($record, 'translations')) {
                     DB::table($record->getTable())
                         ->where($record->getKeyName(), $record->getKey())
@@ -227,8 +373,8 @@ abstract class BaseResource extends Resource
     {
         return RestoreBulkAction::make()
             ->visible(fn ($livewire): bool => isset($livewire->activeTab) && in_array($livewire->activeTab, ['trash', 'deleted']))
-            ->action(function (array $records, $livewire): void {
-                /** @var \Illuminate\Database\Eloquent\Model $record */
+            ->action(function (iterable $records, $livewire): void {
+                /** @var Model $record */
                 foreach ($records as $record) {
                     if (method_exists($record, 'translations')) {
                         DB::table($record->getTable())
@@ -324,8 +470,8 @@ abstract class BaseResource extends Resource
                         } else {
                             if (method_exists($record, 'trashed')) {
                                 $hasSoftDeletes = true;
-                                if (auth()->check() && is_object($record)) {
-                                    $record->setAttribute('deleted_by_id', auth()->id());
+                                if (auth()->check() && is_object($record) && static::modelHasAuditMorph($record, 'deleted_by')) {
+                                    $record->deletedBy()->associate(auth()->user());
                                     $record->save();
                                 }
                             }
@@ -465,7 +611,7 @@ abstract class BaseResource extends Resource
         return Action::make('saveAndCreateAnother')
             ->label(__('core::core.save_and_create_another'))
             ->color('secondary')
-            ->button()
+            ->outlined()
             ->action(function ($livewire): void {
                 $livewire instanceof CreateRecord ? $livewire->create() : $livewire->save();
 
@@ -601,7 +747,7 @@ abstract class BaseResource extends Resource
                     }
                 } else {
                     if (method_exists($livewire->record, 'trashed')) {
-                        if (auth()->check() && is_object($livewire->record)) {
+                        if (auth()->check() && is_object($livewire->record) && static::modelHasAuditMorph($livewire->record, 'deleted_by')) {
                             $livewire->record->deletedBy()->associate(auth()->user());
                             $livewire->record->save();
                         }
@@ -817,12 +963,12 @@ abstract class BaseResource extends Resource
         }
 
         if (empty($types)) {
-            $types[] = MorphToSelect\Type::make(\App\Models\User::class)
+            $types[] = MorphToSelect\Type::make(User::class)
                 ->titleAttribute('name')
                 ->label('User')
                 ->getOptionLabelUsing(fn ($record): string => (string) ($record->name ?? 'Unknown'))
                 ->getSearchResultsUsing(
-                    fn (string $search) => \App\Models\User::query()
+                    fn (string $search) => User::query()
                         ->where('name', 'like', "%{$search}%")
                         ->whereNotNull('name')
                         ->where('name', '!=', '')
@@ -831,7 +977,7 @@ abstract class BaseResource extends Resource
                         ->toArray()
                 )
                 ->getOptionsUsing(
-                    fn () => \App\Models\User::query()
+                    fn () => User::query()
                         ->whereNotNull('name')
                         ->where('name', '!=', '')
                         ->limit(50)
@@ -856,7 +1002,7 @@ abstract class BaseResource extends Resource
             }
         }
 
-        return config('auth.providers.users.model', \App\Models\User::class);
+        return config('auth.providers.users.model', User::class);
     }
 
     /**
@@ -921,5 +1067,17 @@ abstract class BaseResource extends Resource
             ->label(__('core::core.updated_at'))
             ->state(fn ($record): string => $record->updated_at ?
                 $record->updated_at.' - '.$record->updated_at->diffForHumans() : '');
+    }
+
+    protected static function modelHasAuditMorph(Model $model, string $prefix): bool
+    {
+        static $cache = [];
+
+        $column = $prefix.'_id';
+        $cacheKey = $model->getConnectionName().'|'.$model->getTable().'|'.$column;
+
+        return $cache[$cacheKey] ??= $model->getConnection()
+            ->getSchemaBuilder()
+            ->hasColumn($model->getTable(), $column);
     }
 }

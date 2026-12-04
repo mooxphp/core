@@ -7,11 +7,14 @@ use Filament\Tables\Columns\TextColumn;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Moox\Core\Entities\BaseResource;
 use Moox\Core\Traits\HasStatusColors;
+use Moox\Core\Traits\Relations\HasResourceRelations;
 use Moox\Core\Traits\Tabs\HasResourceTabs;
 
 class BaseRecordResource extends BaseResource
 {
-    use HasResourceTabs, HasStatusColors;
+    use HasResourceRelations;
+    use HasResourceTabs;
+    use HasStatusColors;
 
     protected static function getReadonlyConfig(): bool
     {
@@ -94,6 +97,10 @@ class BaseRecordResource extends BaseResource
     public static function getBulkActions(): array
     {
         $actions = [];
+
+        if (method_exists(static::class, 'getAssignScopeBulkAction')) {
+            $actions[] = static::getAssignScopeBulkAction();
+        }
 
         if (static::enableDelete()) {
             $actions[] = static::getDeleteBulkAction();
